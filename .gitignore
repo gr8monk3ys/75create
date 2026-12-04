@@ -27,3 +27,4 @@ next-env.d.ts
 # under .claude/ can still be committed)
 .claude/skills/
 .claude/agents/
+CLAUDE.local.md
