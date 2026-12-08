@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Fast gate that Claude Code runs before a session can finish: `bun run check`
+# (lint, typecheck, dependency-cruiser boundaries, bun test). No build, no browser.
+# Before a PR, also run `bun run build` and `bun run test:e2e`, as CI does.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+bun install --frozen-lockfile
+bun run check
