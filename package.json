@@ -27,7 +27,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.110.9",
     "jszip": "^3.10.1",
-    "next": "^16.2.12",
+    "next": "^16.4.6",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },
@@ -43,7 +43,7 @@
     "@types/react-dom": "^19.2.3",
     "dependency-cruiser": "^18.8.0",
     "eslint": "^9.39.5",
-    "eslint-config-next": "^16.2.12",
+    "eslint-config-next": "^16.4.6",
     "fake-indexeddb": "^6.2.5",
     "lint-staged": "^17.6.2",
     "postcss": "^8.5.22",
