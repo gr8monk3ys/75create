@@ -30,6 +30,8 @@ import {
 } from '@/lib/challengeSession'
 import { Challenge, Day, User } from '@/lib/types'
 import { clearSetupDraft } from '@/lib/setupDraft'
+import { authLinkError } from '@/lib/authLink'
+import { unsubscribeFromPush } from '@/lib/push'
 
 export type BannerKind = 'skip' | 'extend' | 'reset' | 'restore'
 
@@ -78,7 +80,10 @@ interface AppValue {
   signInWithGoogle: () => Promise<void>
   /** True when a Supabase backend is configured (real auth + sync). */
   supabaseEnabled: boolean
-  signOut: () => void
+  /** Why the sign-in link this visit arrived on didn't work, if it didn't. */
+  linkError: string | null
+  /** Resolves once this device is signed out: leave the page only after. */
+  signOut: () => Promise<void>
   /** Move the day boundary; refused, with the reason, if it would decide a day. */
   changeDayBoundary: (change: DayBoundary) => BoundaryResult
   setReminder: (time: string | null) => void
@@ -163,6 +168,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // to /signin.
   const [authKnown, setAuthKnown] = useState(!supabaseConfigured)
   const [snap, setSnap] = useState<Snapshot>(EMPTY)
+  // Read on arrival, before the redirect to /signin drops it from the URL.
+  const [linkError] = useState(() =>
+    typeof window === 'undefined' || !supabaseConfigured ? null : authLinkError(window.location.href),
+  )
 
   /** Apply rollover consequences and re-read. Surfaces any new consequence. */
   const sync = useCallback(() => {
@@ -299,14 +308,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithGoogle = useCallback(async () => {
     if (!supabase) return
-    await supabase.auth.signInWithOAuth({
+    const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: `${window.location.origin}/dashboard` },
     })
+    if (error) throw new Error(error.message)
   }, [supabase])
 
-  const signOut = useCallback(() => {
-    if (supabase) void supabase.auth.signOut()
+  const signOut = useCallback(async () => {
+    if (supabase) {
+      // Awaited, both: leaving the page mid-way would keep the session (and
+      // sign this account straight back in) and leave this device getting
+      // the account's reminders. Unsubscribing needs the session, so first.
+      await unsubscribeFromPush(supabase).catch(() => {})
+      // This device only: signing out here isn't signing out the laptop.
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {})
+    }
     repo?.setSignedIn(false)
     // A half-written setup belongs to this account, not the next one here.
     clearSetupDraft()
@@ -433,10 +450,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       signIn,
       signInWithGoogle,
       supabaseEnabled: supabaseConfigured,
+      linkError,
       signOut,
       ...actions,
     }),
-    [loading, authKnown, repo, snap, derived, banner, dismissBanner, signIn, signInWithGoogle, signOut, actions],
+    [loading, authKnown, repo, snap, derived, banner, dismissBanner, signIn, signInWithGoogle, linkError, signOut, actions],
   )
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

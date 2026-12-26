@@ -6,12 +6,14 @@ import Link from 'next/link'
 import { useApp } from '@/components/AppProvider'
 
 export default function SignIn() {
-  const { signIn, signInWithGoogle, supabaseEnabled, loading, user, challenge } = useApp()
+  const { signIn, signInWithGoogle, supabaseEnabled, linkError, loading, user, challenge } = useApp()
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  // Until this page has news of its own, the news is the link they came from.
+  const shownError = error ?? linkError
 
   // Signed in (just now, or already, or by a magic link opened in this tab):
   // there's nothing to do here. Go where the account's challenge is.
@@ -37,7 +39,15 @@ export default function SignIn() {
   }
 
   async function google() {
-    await signInWithGoogle() // redirects to Google
+    setBusy(true)
+    setError('')
+    try {
+      await signInWithGoogle() // redirects to Google
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That didn’t work. Try again.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -72,9 +82,9 @@ export default function SignIn() {
                 className="field-input input"
               />
             </label>
-            {error && (
+            {shownError && (
               <p className="auth-error" role="alert">
-                {error}
+                {shownError}
               </p>
             )}
             <button

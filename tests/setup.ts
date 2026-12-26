@@ -11,3 +11,7 @@ GlobalRegistrator.register({ url: 'https://75create.test/' })
 const { indexedDB, IDBKeyRange } = await import('fake-indexeddb')
 globalThis.indexedDB = indexedDB
 globalThis.IDBKeyRange = IDBKeyRange
+
+// Read once, when src/lib/push first loads, and test files share modules: set
+// here so push counts as configured whichever file loads it first.
+process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = 'AAAA'

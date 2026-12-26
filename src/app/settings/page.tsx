@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useApp } from '@/components/AppProvider'
@@ -10,6 +10,7 @@ import { detectTimezone } from '@/lib/timezone'
 import {
   getPushStatus,
   isPushSupported,
+  reminderChannelNote,
   subscribeToPush,
   unsubscribeFromPush,
   type PushStatus,
@@ -19,9 +20,15 @@ import { downloadBlob } from '@/lib/certificate'
 export default function Settings() {
   const { loading, user } = useApp()
   const router = useRouter()
+  // Signing out leaves for the landing page itself: without this, the
+  // signed-out redirect below races it and can win.
+  const leaving = useRef(false)
+  const onLeave = useCallback(() => {
+    leaving.current = true
+  }, [])
 
   useEffect(() => {
-    if (!loading && !user) router.replace('/signin')
+    if (!loading && !user && !leaving.current) router.replace('/signin')
   }, [loading, user, router])
 
   if (loading || !user) {
@@ -35,7 +42,7 @@ export default function Settings() {
   }
   // Keyed on the user so the form seeds its fields from stored preferences
   // once, instead of copying them in through an effect on every render.
-  return <SettingsForm key={user.id} user={user} />
+  return <SettingsForm key={user.id} user={user} onLeave={onLeave} />
 }
 
 /**
@@ -111,7 +118,7 @@ function EndChallenge() {
   )
 }
 
-function SettingsForm({ user }: { user: User }) {
+function SettingsForm({ user, onLeave }: { user: User; onLeave: () => void }) {
   const { repo, signOut, supabaseEnabled, changeDayBoundary, setReminder } = useApp()
   const [reminderOn, setReminderOn] = useState(user.reminderTime !== null)
   const [reminderTime, setReminderTime] = useState(user.reminderTime ?? '20:00')
@@ -121,6 +128,9 @@ function SettingsForm({ user }: { user: User }) {
   )
   const [exporting, setExporting] = useState(false)
   const [confirmText, setConfirmText] = useState('')
+  // Deleting and signing out both wait on the server before leaving the page.
+  const [leaving, setLeaving] = useState<'delete' | 'signout' | null>(null)
+  const [deleteError, setDeleteError] = useState('')
   // Why a day-boundary change was refused, shown under the control that asked.
   // `n` re-keys the note, so pressing a refused choice again is announced again.
   const [boundaryNote, setBoundaryNote] = useState<{ on: 'tz' | 'buffer'; text: string; n: number } | null>(
@@ -144,7 +154,7 @@ function SettingsForm({ user }: { user: User }) {
     setReminder(on ? time : null)
 
     // Push first where it's available: it's the only reminder that reaches a
-    // phone with the app closed, and the only one that works on iOS at all.
+    // phone with the app closed.
     // The SDK only exists in builds with a backend; fetch it on demand.
     const supabase = supabaseEnabled ? (await import('@/lib/supabase')).supabase : null
     if (isPushSupported() && supabase) {
@@ -186,12 +196,23 @@ function SettingsForm({ user }: { user: User }) {
   }
 
   async function deleteAccount() {
-    if (confirmText !== 'DELETE') return
-    await repo.deleteAllData()
-    signOut()
-    // A hard navigation, not router.push: signing out re-runs the signed-out
-    // redirect on this page, which raced the push and could land the user on
-    // /signin instead. It also guarantees no wiped state survives in memory.
+    if (confirmText !== 'DELETE' || leaving) return
+    setLeaving('delete')
+    setDeleteError('')
+    try {
+      await repo.deleteAllData()
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : 'That didn’t work. Try again.')
+      setLeaving(null)
+      return
+    }
+    await leave()
+  }
+
+  async function leave() {
+    onLeave()
+    await signOut()
+    // A hard navigation, not router.push: no wiped state survives in memory.
     window.location.replace('/')
   }
 
@@ -237,14 +258,22 @@ function SettingsForm({ user }: { user: User }) {
                 saveReminders(true, e.target.value)
               }}
             />
-            <span className="hint font-mono">
-              {permission === 'denied'
-                ? 'Notifications are blocked in your browser settings.'
-                : 'Uses browser notifications on this device.'}
-            </span>
+            {typeof Notification !== 'undefined' && (
+              <span className="hint font-mono">
+                {permission === 'denied'
+                  ? 'Notifications are blocked in your browser settings.'
+                  : 'Uses browser notifications on this device.'}
+              </span>
+            )}
           </div>
         )}
-        <p className="note font-mono">{reminderChannelNote(supabaseEnabled, pushStatus)}</p>
+        <p className="note font-mono">
+          {reminderChannelNote({
+            push: pushStatus,
+            canNotify: typeof Notification !== 'undefined',
+            email: Boolean(process.env.NEXT_PUBLIC_EMAIL_REMINDERS),
+          })}
+        </p>
       </section>
 
       <section className="block panel">
@@ -317,8 +346,9 @@ function SettingsForm({ user }: { user: User }) {
       <section className="block panel danger">
         <h2 className="font-display block-h2">Delete account</h2>
         <p className="block-sub">
-          Immediate and permanent. Wipes every challenge, log, and artifact on this
-          device. Export first if you want a copy.
+          Immediate and permanent. Wipes every challenge, log, and artifact{' '}
+          {supabaseEnabled ? 'from this device and from your account' : 'on this device'}. Export
+          first if you want a copy.
         </p>
         {/* A visible label: the instruction mustn't vanish as you type, on
             the one action that can't be undone. */}
@@ -339,22 +369,28 @@ function SettingsForm({ user }: { user: User }) {
             className="btn btn-danger del-btn"
             onClick={deleteAccount}
             disabled={confirmText !== 'DELETE'}
+            aria-disabled={leaving !== null}
           >
-            Delete everything
+            {leaving === 'delete' ? 'Deleting…' : 'Delete everything'}
           </button>
         </div>
+        {deleteError && (
+          <p className="refused" role="alert">
+            {deleteError}
+          </p>
+        )}
       </section>
 
       <button
         className="btn btn-ghost signout"
         onClick={() => {
-          signOut()
-          // Same race as deletion: signing out triggers this page's
-          // signed-out redirect, so leave with a hard navigation.
-          window.location.replace('/')
+          if (leaving) return
+          setLeaving('signout')
+          void leave()
         }}
+        aria-disabled={leaving !== null}
       >
-        Sign out
+        {leaving === 'signout' ? 'Signing out…' : 'Sign out'}
       </button>
 
       <style jsx>{`
@@ -461,18 +497,4 @@ function SettingsForm({ user }: { user: User }) {
       `}</style>
     </main>
   )
-}
-
-/** Say plainly which reminder channel this device will actually get. */
-function reminderChannelNote(supabaseEnabled: boolean, pushStatus: PushStatus): string {
-  if (pushStatus === 'subscribed') {
-    return 'Push notifications are on for this device — they arrive even with the app closed.'
-  }
-  if (pushStatus === 'denied') {
-    return 'Notifications are blocked for this site in your browser or system settings. Re-allow them there to get reminders.'
-  }
-  if (supabaseEnabled) {
-    return 'This device gets a browser notification while the app is open. Email reminders are sent by the server at your reminder time, when that function is deployed.'
-  }
-  return 'The reminder is a browser notification on this device, and it only arrives while the app is open.'
 }

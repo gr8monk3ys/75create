@@ -1,8 +1,7 @@
 // Web Push subscription management.
 //
 // The in-page reminder (ReminderScheduler) only fires while the app is open,
-// and on iOS the Notification constructor doesn't exist at all — so on a phone
-// it never fires. A push subscription is delivered by the browser's push
+// which on a phone is rarely. A push subscription is delivered by the browser's push
 // service with the app closed, and works in an installed PWA on iOS 16.4+.
 //
 // Requires NEXT_PUBLIC_VAPID_PUBLIC_KEY (the public half of the VAPID key pair
@@ -10,6 +9,7 @@
 // unavailable and the app falls back to the in-page reminder.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { reportError } from './reportError'
 
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
 
@@ -74,13 +74,21 @@ export async function subscribeToPush(
   if (permission !== 'granted') return 'denied'
 
   const registration = await navigator.serviceWorker.ready
-  const subscription =
-    (await registration.pushManager.getSubscription()) ??
-    (await registration.pushManager.subscribe({
-      // Required by every browser: a push must be shown to the user.
-      userVisibleOnly: true,
-      applicationServerKey: decodeVapidKey(VAPID_PUBLIC_KEY!) as BufferSource,
-    }))
+  let subscription: PushSubscription
+  try {
+    subscription =
+      (await registration.pushManager.getSubscription()) ??
+      (await registration.pushManager.subscribe({
+        // Required by every browser: a push must be shown to the user.
+        userVisibleOnly: true,
+        applicationServerKey: decodeVapidKey(VAPID_PUBLIC_KEY!) as BufferSource,
+      }))
+  } catch (e) {
+    // A bad VAPID key, or a browser with its push service turned off: the
+    // in-page reminder takes over, and the settings note says so.
+    reportError(e, { action: 'push-subscribe' })
+    return 'unsubscribed'
+  }
 
   const { error } = await client.from('push_subscriptions').upsert({
     endpoint: subscription.endpoint,
@@ -107,4 +115,40 @@ export async function unsubscribeFromPush(client: SupabaseClient): Promise<void>
 
   await client.from('push_subscriptions').delete().eq('endpoint', subscription.endpoint)
   await subscription.unsubscribe()
+}
+
+/** Say plainly which reminder this device will actually get. */
+export function reminderChannelNote(on: {
+  push: PushStatus
+  /** The browser can show a notification from an open page. */
+  canNotify: boolean
+  /** This deployment sends reminder emails. */
+  email: boolean
+}): string {
+  if (on.push === 'subscribed') {
+    return 'Push notifications are on for this device — they arrive even with the app closed.'
+  }
+  const email = on.email ? ' You also get an email at your reminder time if today isn’t made yet.' : ''
+  if (on.push === 'denied') {
+    return `Notifications are blocked for this site in your browser or system settings. Re-allow them there to get reminders on this device.${email}`
+  }
+  if (!on.canNotify) {
+    return `This browser can’t show notifications. On an iPhone or iPad, add 75 Create to your Home Screen and turn the reminder on there.${email}`
+  }
+  return `The reminder is a browser notification on this device, and it only arrives while the app is open.${email}`
+}
+
+/**
+ * Show a notification from an open page. Through the service worker when
+ * there is one: on Android and in an installed iOS app the constructor
+ * throws. Never rejects; a reminder that can't show is only reported.
+ */
+export async function showNotification(title: string, options: NotificationOptions): Promise<void> {
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration()
+    if (registration?.active) await registration.showNotification(title, options)
+    else new Notification(title, options)
+  } catch (e) {
+    reportError(e, { action: 'notify' })
+  }
 }

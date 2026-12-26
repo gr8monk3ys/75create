@@ -142,7 +142,7 @@ self.addEventListener('fetch', (event) => {
 
 /* ---- Web Push ----------------------------------------------------------
  * Reminders arrive through the browser's push service, so they work with the
- * app closed — and on iOS, where the Notification constructor doesn't exist,
+ * app closed — and on iOS, where a page in a Safari tab can't notify at all,
  * this is the only way a reminder reaches the user at all.
  *
  * Pushes are sent without a payload: the message is fixed, and going

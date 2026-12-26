@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useApp } from './AppProvider'
 import { localTime } from '@/lib/creativeDay'
-import { getPushStatus } from '@/lib/push'
+import { getPushStatus, showNotification } from '@/lib/push'
 
 // Fires the opt-in daily browser notification at the user's reminder time,
 // once per creative day, while the app (or installed PWA) is open. Only when
@@ -20,26 +20,14 @@ function intoCreativeDay(hhmm: string, bufferHrs: number): number {
   return (((h * 60 + m - bufferHrs * 60) % 1440) + 1440) % 1440
 }
 
+/** Asked when it's due, not once at startup: push may have been turned on since. */
+async function remind(hasServer: boolean, options: NotificationOptions): Promise<void> {
+  if (hasServer && (await getPushStatus().catch(() => 'unsupported')) === 'subscribed') return
+  await showNotification('75 Create', options)
+}
+
 export function ReminderScheduler() {
   const { user, derived, phase, creativeToday, supabaseEnabled } = useApp()
-  // Unknown until checked: no in-page reminder fires before we know the
-  // server isn't already sending one to this device.
-  const [pushChecked, setPushChecked] = useState(!supabaseEnabled)
-  const [pushed, setPushed] = useState(false)
-
-  useEffect(() => {
-    if (!supabaseEnabled) return
-    let cancelled = false
-    void getPushStatus().then((s) => {
-      if (cancelled) return
-      setPushed(s === 'subscribed')
-      setPushChecked(true)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [supabaseEnabled])
-
   const reminderTime = user?.reminderTime ?? null
   const tz = user?.tz ?? 'UTC'
   const bufferHrs = user?.lateNightBufferHrs ?? 0
@@ -48,7 +36,7 @@ export function ReminderScheduler() {
   const dayIndex = derived.currentIndex
 
   useEffect(() => {
-    if (!reminderTime || !todayOpen || !pushChecked || pushed) return
+    if (!reminderTime || !todayOpen) return
     if (typeof Notification === 'undefined') return
 
     const tick = () => {
@@ -60,7 +48,7 @@ export function ReminderScheduler() {
       if (now < intoCreativeDay(reminderTime, bufferHrs)) return
       if (localStorage.getItem(LAST_FIRED_KEY) === creativeToday) return
       localStorage.setItem(LAST_FIRED_KEY, creativeToday)
-      new Notification('75 Create', {
+      void remind(supabaseEnabled, {
         body: `Day ${dayIndex}: make your mark before the day rolls over.`,
         icon: '/icon-192.png',
         // One per day: a repeat replaces rather than stacks.
@@ -71,7 +59,7 @@ export function ReminderScheduler() {
     tick()
     const id = setInterval(tick, CHECK_MS)
     return () => clearInterval(id)
-  }, [reminderTime, tz, bufferHrs, todayOpen, pushChecked, pushed, creativeToday, dayIndex])
+  }, [reminderTime, tz, bufferHrs, todayOpen, supabaseEnabled, creativeToday, dayIndex])
 
   return null
 }

@@ -18,6 +18,10 @@ interface MockState {
   rows: Record<string, Record<string, unknown>[]>
   calls: Call[]
   failUpserts: boolean
+  failSelects?: boolean
+  failDeletes?: boolean
+  /** Names of the files in the account's storage folder. */
+  files?: string[]
   /** What the database trigger stamps onto a written row. */
   serverNow: string
 }
@@ -26,8 +30,12 @@ function makeMockClient(state: MockState): SupabaseClient {
   const selectResult = (table: string) => {
     const rows = state.rows[table] ?? []
     const thenable = {
-      then: (resolve: (v: unknown) => void) => resolve({ data: rows, error: null }),
-      maybeSingle: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
+      then: (resolve: (v: unknown) => void) =>
+        resolve(state.failSelects ? { data: null, error: { message: 'nope' } } : { data: rows, error: null }),
+      maybeSingle: () =>
+        Promise.resolve(
+          state.failSelects ? { data: null, error: { message: 'nope' } } : { data: rows[0] ?? null, error: null },
+        ),
     }
     return thenable
   }
@@ -53,7 +61,7 @@ function makeMockClient(state: MockState): SupabaseClient {
       delete: () => ({
         eq: () => {
           state.calls.push({ op: 'delete', table })
-          return Promise.resolve({ error: null })
+          return Promise.resolve({ error: state.failDeletes ? { message: 'nope' } : null })
         },
       }),
     }),
@@ -74,7 +82,12 @@ function makeMockClient(state: MockState): SupabaseClient {
           return Promise.resolve({ error: null })
         },
         download: () => Promise.resolve({ data: null, error: { message: 'missing' } }),
-        list: () => Promise.resolve({ data: [], error: null }),
+        // Like Storage: 100 names a page unless the caller asks for more, 1000 at most.
+        list: (_folder: string, opts: { limit?: number; offset?: number } = {}) => {
+          const from = opts.offset ?? 0
+          const page = (state.files ?? []).slice(from, from + Math.min(opts.limit ?? 100, 1000))
+          return Promise.resolve({ data: page.map((name) => ({ name })), error: null })
+        },
       }),
     },
   }
@@ -321,7 +334,7 @@ describe('SyncedRepository', () => {
     await repo.deleteAllData()
 
     const deletes = state.calls.filter((c) => c.op === 'delete').map((c) => c.table)
-    expect(deletes).toEqual(['day_data', 'challenges', 'profiles'])
+    expect(deletes).toEqual(['push_subscriptions', 'day_data', 'challenges', 'profiles'])
     // The auth user itself needs the service role, so it goes through the
     // delete-account function rather than staying behind.
     expect(state.calls.some((c) => c.op === 'invoke' && c.table === 'delete-account')).toBe(
@@ -528,6 +541,39 @@ describe('SyncedRepository', () => {
     expect(repo.getChallenges().map((c) => c.id)).toEqual(['mine'])
     const resumed = state.calls.filter((c) => c.op === 'upsert' && c.table === 'challenges')
     expect(resumed.map((c) => c.row?.id)).toContain('mine')
+  })
+
+  it('deletes every artifact file, past the first page of 100', async () => {
+    await repo.connectRemote('uid-1', 'a@b.com')
+    state.files = Array.from({ length: 1203 }, (_, i) => `img-${i}`)
+    state.calls = []
+    await repo.deleteAllData()
+    const removed = state.calls.filter((c) => c.op === 'remove').flatMap((c) => c.paths ?? [])
+    expect(new Set(removed)).toEqual(new Set(state.files.map((n) => `uid-1/${n}`)))
+  })
+
+  it('refuses to call an account deleted when the server copy is still there', async () => {
+    // Wiping only this device would look like success, and the next sign-in
+    // would bring everything back.
+    await repo.connectRemote('uid-1', 'a@b.com')
+    repo.saveChallenge(makeChallenge())
+    state.failDeletes = true
+    await expect(repo.deleteAllData()).rejects.toThrow(/still on this device/)
+    expect(repo.getChallenges().map((c) => c.id)).toEqual(['c1'])
+
+    state.failDeletes = false
+    await repo.deleteAllData()
+    expect(repo.getChallenges()).toEqual([])
+  })
+
+  it('never overwrites a remote profile it could not read', async () => {
+    // A failed read is not "no profile yet": pushing this device's defaults
+    // would replace the account's time zone and reminder.
+    state.failSelects = true
+    await repo.connectRemote('uid-1', 'a@b.com')
+    expect(state.calls.filter((c) => c.op === 'upsert' && c.table === 'profiles')).toEqual([])
+    // Still usable on this device, under the right account.
+    expect(repo.getUser()).toMatchObject({ id: 'uid-1', email: 'a@b.com' })
   })
 
   it('the first account to sign in adopts data made before signing in', async () => {
