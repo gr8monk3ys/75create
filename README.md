@@ -113,13 +113,17 @@ fully offline after the first visit.
 
 ## Optional server backend (Supabase)
 
+The steps to put it live, in order, are in [docs/go-live.md](docs/go-live.md).
+This section says what each part does.
+
 The app is fully functional with no server. To turn on **real auth (magic
 link / Google)** and **cross-device sync**:
 
 1. Create a Supabase project and run the migrations in order:
    `supabase/migrations/0001_init.sql` (tables + RLS + the private `artifacts`
-   storage bucket), then `0002_hardening.sql` (server-owned `updated_at`,
-   policies scoped to authenticated users, reminder index).
+   storage bucket), `0002_hardening.sql` (server-owned `updated_at`,
+   policies scoped to authenticated users, reminder index), then
+   `0003_push.sql` (push subscriptions).
 2. Enable the Email (magic link) and Google providers under Auth.
 3. Build with the env vars (all are listed in `.env.example`):
 
@@ -133,6 +137,7 @@ in link previews resolve against the real domain instead of `localhost`. (On
 Vercel this falls back to the production URL automatically.)
 
 Without those vars, nothing changes — prototype local sign-in, single device.
+With only one of them the build stops, rather than quietly shipping that.
 With them, the server session becomes the source of truth for auth, and a
 write-through outbox (`src/lib/syncedRepository.ts`) mirrors every local
 mutation to Postgres (JSONB rows) and artifact images to Storage. Day data
@@ -151,9 +156,11 @@ Set three function secrets: `RESEND_API_KEY`, `REMINDER_FROM` (a verified
 sender), and `REMINDER_SECRET`. The scheduler must send that secret as an
 `x-reminder-secret` header — without it the function refuses the request, so
 the URL isn't an open email-sending endpoint billed to your account.
+(`supabase/config.toml` turns off the platform's user-token check for the two
+scheduled functions; that secret is their check.) Build with
+`NEXT_PUBLIC_EMAIL_REMINDERS=1` once it runs, so Settings mentions the email.
 
-**Push notifications (the one that reaches phones):** run
-`supabase/migrations/0003_push.sql`, generate a VAPID key pair
+**Push notifications (the one that reaches phones):** generate a VAPID key pair
 (`npx web-push generate-vapid-keys`), then:
 
 - build with `NEXT_PUBLIC_VAPID_PUBLIC_KEY=<public key>`;
@@ -168,14 +175,16 @@ added to the Home Screen (16.4+) — in a Safari tab, no web notification of any
 kind is possible.
 
 **Browser notifications** fire client-side with no server, but only while the
-app is open, and not at all on iOS — Safari doesn't implement the `Notification`
-constructor. They remain the fallback when push isn't configured.
+app is open. They go through the service worker, since phones refuse the plain
+`Notification` constructor; on iOS the app has to be on the Home Screen. They
+remain the fallback when push isn't configured.
 
 **Account deletion:** deploy `supabase/functions/delete-account` (leave JWT
 verification on — it deletes whoever is calling, and takes no user id). The app
-invokes it after wiping local and remote data, so deleting an account really
+invokes it after wiping the remote data, so deleting an account really
 removes the auth user rather than leaving one that can sign back in. Without it
-deployed the data is still deleted; only the account record survives.
+deployed the data is still deleted; only the account record survives. If the
+server can't be reached, nothing on the device is wiped and Settings says so.
 
 ### Error reporting
 
