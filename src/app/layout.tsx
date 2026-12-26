@@ -25,8 +25,9 @@ const spaceMono = Space_Mono({
 
 // Absolute base for Open Graph / Twitter image URLs. Without it Next falls
 // back to http://localhost:3000 and every shared link previews a dead image.
+// `||`, not `??`: a setting left empty is a setting not made.
 const siteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL ??
+  process.env.NEXT_PUBLIC_SITE_URL ||
   (process.env.VERCEL_PROJECT_PRODUCTION_URL
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
     : 'http://localhost:3000')

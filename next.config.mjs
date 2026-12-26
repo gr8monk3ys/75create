@@ -4,6 +4,20 @@
 // Supabase is optional: when its URL isn't configured, the connect-src stays
 // same-origin only.
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+
+// A backend setting that can't take effect stops the build. Otherwise a typo
+// in the hosting settings quietly ships the local-only app.
+if (Boolean(supabaseUrl) !== Boolean(supabaseKey)) {
+  const missing = supabaseUrl ? 'NEXT_PUBLIC_SUPABASE_ANON_KEY' : 'NEXT_PUBLIC_SUPABASE_URL'
+  throw new Error(`${missing} is missing. Set both Supabase settings, or neither (see docs/go-live.md).`)
+}
+for (const name of ['NEXT_PUBLIC_VAPID_PUBLIC_KEY', 'NEXT_PUBLIC_EMAIL_REMINDERS']) {
+  if (process.env[name] && !supabaseUrl) {
+    throw new Error(`${name} needs the Supabase settings to do anything (see docs/go-live.md).`)
+  }
+}
+
 const supabaseOrigin = supabaseUrl ? new URL(supabaseUrl).origin : null
 const supabaseWs = supabaseOrigin ? supabaseOrigin.replace(/^https/, 'wss') : null
 const errorEndpoint = process.env.NEXT_PUBLIC_ERROR_ENDPOINT
