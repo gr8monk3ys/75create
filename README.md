@@ -1,8 +1,8 @@
 # 75 Create
 
-A free, zero-friction tracker for a **75-day creative discipline challenge** — the
-75 Hard / 75 Fluent format, adapted for creative work. Do five daily tasks for 75
-days, keep a streak, log the work, and walk away with 75 days of documented output.
+A free tracker for a 75-day creative challenge: the 75 Hard / 75 Fluent format,
+adapted for creative work. Do five daily tasks for 75 days, keep a streak and log
+the work.
 
 The app is **local-first**: it runs entirely in the browser with no backend, so
 you can `bun dev` and use it immediately. Persistence goes through a `Repository`
@@ -35,14 +35,14 @@ bun run test:e2e   # Playwright, against a real production build
 - **Setup wizard** — medium, customizable rules (3–7, lock at start), miss policy
   (Classic by default, the 75 Hard rule), start date, a "why I started" note,
   and a last look at what's about to lock.
-- **A way out, never hidden** — Settings can end the running challenge: before
+- **Ending early** — Settings can end the running challenge: before
   Day 1 it's a free redo, after it the attempt is archived where it stands.
 - **Daily check-in** — the day's rules, a ≤500-char log and an image artifact
   (compressed, ≤5 MB) or link, all autosaved. "Log the day" and "Capture an
   artifact" are met by the log and the artifact themselves, not a checkbox.
   Keyboard shortcuts (1–7 tick a rule, N jumps to the log) and a "How today
   works" explainer; the card says when today closes.
-- **The grid** — the signature 75-cell hand-stamped pigment grid; streak, day
+- **The grid** — 75 cells drawn to look hand-stamped; streak, day
   counter and the stakes (policy, Grace skip tokens left, extensions) always
   visible. Past days open from the grid to show their log and artifacts.
 - **Miss-policy engine** — Classic / Grace (3 skip tokens per attempt; a spent

@@ -41,7 +41,7 @@ export const metadata: Metadata = {
     template: '%s · 75 Create',
   },
   description:
-    'A free, zero-friction tracker for a 75-day creative challenge. One mark a day. Keep the streak, log the work, and walk away with 75 days of proof.',
+    'A free tracker for a 75-day creative challenge. Make one mark a day, keep the streak and log the work.',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [
@@ -59,7 +59,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: '75 Create — 75 days of creative discipline',
     description:
-      'A free, zero-friction tracker for a 75-day creative challenge. One mark a day. Keep the streak, log the work, and walk away with 75 days of proof.',
+      'A free tracker for a 75-day creative challenge. Make one mark a day, keep the streak and log the work.',
     siteName: '75 Create',
     type: 'website',
     images: [{ url: '/icon-512.png', width: 512, height: 512 }],
