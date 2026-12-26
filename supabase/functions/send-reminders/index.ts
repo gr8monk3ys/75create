@@ -8,7 +8,7 @@
 //
 // Secrets:
 //   RESEND_API_KEY   required — resend.com API key
-//   REMINDER_FROM    required in production — a verified sender
+//   REMINDER_FROM    required — a sender on a domain verified in Resend
 //   REMINDER_SECRET  required — shared secret; callers must send it as
 //                    `x-reminder-secret`. Without this the function URL is an
 //                    open email-sending endpoint billed to your account.
@@ -72,7 +72,10 @@ Deno.serve(async (req) => {
   if (!resendKey) {
     return new Response('RESEND_API_KEY is not configured', { status: 500 })
   }
-  const from = Deno.env.get('REMINDER_FROM') ?? '75 Create <reminders@example.com>'
+  const from = Deno.env.get('REMINDER_FROM')
+  if (!from) {
+    return new Response('REMINDER_FROM is not configured', { status: 500 })
+  }
 
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,

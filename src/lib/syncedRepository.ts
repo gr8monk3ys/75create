@@ -10,6 +10,8 @@ import { DayData, PendingNotice, Repository, emptyDayData, mergeDayData, newUser
 import { LocalRepository, PARK_PREFIX } from './localRepository'
 import { Artifact, Challenge, Log, User } from './types'
 import { ARTIFACTS_BUCKET } from './supabase'
+import { reportError } from './reportError'
+import { removeArtifactFiles } from '../../supabase/functions/_shared/artifactFiles'
 
 const OUTBOX_KEY = '75create.outbox.v1'
 const INFLIGHT_KEY = '75create.inflight.v1'
@@ -225,7 +227,12 @@ export class SyncedRepository implements Repository {
       .maybeSingle()
 
     const localUser = this.local.getUser()
-    if (!existing.data) {
+    if (existing.error) {
+      // Couldn't read it, which isn't "no profile yet": carry on with this
+      // device's copy and push nothing, or its defaults would replace the
+      // account's time zone and reminder.
+      this.local.saveUser({ ...(localUser ?? newUser(userId, email)), id: userId, email })
+    } else if (!existing.data) {
       const user: User = localUser ?? newUser(userId, email)
       const synced: User = { ...user, id: userId, email }
       this.local.saveUser(synced)
@@ -620,23 +627,36 @@ export class SyncedRepository implements Repository {
   // ---- Repository: account ----
   async deleteAllData(): Promise<void> {
     if (this.userId) {
-      // Best effort remote wipe first; local wipe always happens.
-      const files = await this.client.storage.from(ARTIFACTS_BUCKET).list(this.userId)
-      const names = (files.data ?? []).map((f) => `${this.userId}/${f.name}`)
-      if (names.length > 0) await this.client.storage.from(ARTIFACTS_BUCKET).remove(names)
-      await this.client.from('day_data').delete().eq('user_id', this.userId)
-      await this.client.from('challenges').delete().eq('user_id', this.userId)
-      await this.client.from('profiles').delete().eq('id', this.userId)
+      // The server copy goes first. If any of it can't be deleted, stop with
+      // this device's copy intact and say so: wiping only the device would
+      // look like success, and the next sign-in would bring it all back.
+      const userId = this.userId
+      try {
+        await removeArtifactFiles(this.client.storage.from(ARTIFACTS_BUCKET), userId)
+        for (const [table, column] of [
+          ['push_subscriptions', 'user_id'],
+          ['day_data', 'user_id'],
+          ['challenges', 'user_id'],
+          ['profiles', 'id'],
+        ] as const) {
+          const { error } = await this.client.from(table).delete().eq(column, userId)
+          if (error) throw new Error(error.message)
+        }
+      } catch (e) {
+        reportError(e, { action: 'delete-account' })
+        throw new Error(
+          'We couldn’t reach the server to delete everything, so your challenge is still on this device. Check your connection and try again.',
+        )
+      }
 
       // The rows above are all a user can delete with their own credentials.
       // Removing the auth account itself needs the service role, which lives in
       // the delete-account function. If it isn't deployed the data is still
       // gone; the account would just be able to sign back in to an empty slate.
-      try {
-        await this.client.functions.invoke('delete-account', { method: 'POST' })
-      } catch {
-        // Deliberately non-fatal: never block a deletion the user asked for.
-      }
+      // Non-fatal, but reported: whoever runs the site needs to know.
+      const { error } = await this.client.functions.invoke('delete-account', { method: 'POST' })
+      if (error) reportError(error, { action: 'delete-account' })
+      this.userId = null
     }
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(OUTBOX_KEY)

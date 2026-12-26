@@ -10,10 +10,12 @@
 // user id in the request body by design.
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { removeArtifactFiles } from '../_shared/artifactFiles.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': Deno.env.get('APP_ORIGIN') ?? '*',
-  'Access-Control-Allow-Headers': 'authorization, content-type',
+  // Every header supabase-js sends: one missing here fails the preflight.
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
@@ -47,9 +49,10 @@ Deno.serve(async (req) => {
   )
 
   // Storage objects aren't removed by the cascade, so clear them first.
-  const { data: files } = await admin.storage.from('artifacts').list(userId)
-  if (files && files.length > 0) {
-    await admin.storage.from('artifacts').remove(files.map((f) => `${userId}/${f.name}`))
+  try {
+    await removeArtifactFiles(admin.storage.from('artifacts'), userId)
+  } catch (e) {
+    return json({ error: (e as Error).message }, 500)
   }
 
   // Every table references auth.users with on delete cascade, so deleting the

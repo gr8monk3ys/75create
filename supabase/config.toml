@@ -1,0 +1,13 @@
+# Read by `supabase functions deploy`. Project settings live in the dashboard.
+
+# Deletes whoever is calling, so the caller's own session is required.
+[functions.delete-account]
+verify_jwt = true
+
+# Called by a scheduler, which has no user session: each checks its own shared
+# secret header instead (REMINDER_SECRET, PUSH_SECRET).
+[functions.send-reminders]
+verify_jwt = false
+
+[functions.send-push]
+verify_jwt = false
