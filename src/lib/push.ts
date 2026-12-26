@@ -1,8 +1,7 @@
 // Web Push subscription management.
 //
 // The in-page reminder (ReminderScheduler) only fires while the app is open,
-// and on iOS the Notification constructor doesn't exist at all — so on a phone
-// it never fires. A push subscription is delivered by the browser's push
+// which on a phone is rarely. A push subscription is delivered by the browser's push
 // service with the app closed, and works in an installed PWA on iOS 16.4+.
 //
 // Requires NEXT_PUBLIC_VAPID_PUBLIC_KEY (the public half of the VAPID key pair
@@ -137,4 +136,19 @@ export function reminderChannelNote(on: {
     return `This browser can’t show notifications. On an iPhone or iPad, add 75 Create to your Home Screen and turn the reminder on there.${email}`
   }
   return `The reminder is a browser notification on this device, and it only arrives while the app is open.${email}`
+}
+
+/**
+ * Show a notification from an open page. Through the service worker when
+ * there is one: on Android and in an installed iOS app the constructor
+ * throws. Never rejects; a reminder that can't show is only reported.
+ */
+export async function showNotification(title: string, options: NotificationOptions): Promise<void> {
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration()
+    if (registration?.active) await registration.showNotification(title, options)
+    else new Notification(title, options)
+  } catch (e) {
+    reportError(e, { action: 'notify' })
+  }
 }

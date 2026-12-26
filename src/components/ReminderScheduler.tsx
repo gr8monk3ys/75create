@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useApp } from './AppProvider'
 import { localTime } from '@/lib/creativeDay'
-import { getPushStatus } from '@/lib/push'
+import { getPushStatus, showNotification } from '@/lib/push'
 
 // Fires the opt-in daily browser notification at the user's reminder time,
 // once per creative day, while the app (or installed PWA) is open. Only when
@@ -60,7 +60,7 @@ export function ReminderScheduler() {
       if (now < intoCreativeDay(reminderTime, bufferHrs)) return
       if (localStorage.getItem(LAST_FIRED_KEY) === creativeToday) return
       localStorage.setItem(LAST_FIRED_KEY, creativeToday)
-      new Notification('75 Create', {
+      void showNotification('75 Create', {
         body: `Day ${dayIndex}: make your mark before the day rolls over.`,
         icon: '/icon-192.png',
         // One per day: a repeat replaces rather than stacks.

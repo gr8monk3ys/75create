@@ -154,7 +154,7 @@ function SettingsForm({ user, onLeave }: { user: User; onLeave: () => void }) {
     setReminder(on ? time : null)
 
     // Push first where it's available: it's the only reminder that reaches a
-    // phone with the app closed, and the only one that works on iOS at all.
+    // phone with the app closed.
     // The SDK only exists in builds with a backend; fetch it on demand.
     const supabase = supabaseEnabled ? (await import('@/lib/supabase')).supabase : null
     if (isPushSupported() && supabase) {
